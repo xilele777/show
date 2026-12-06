@@ -150,21 +150,27 @@ function changeTheme() {
   applyTheme()
 }
 
+let scrollRaf = 0
 function handleScroll() {
-  const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
-  const y = Math.max(0, Math.min(window.scrollY, maxScroll))
-  isScrolled.value = isScrolled.value ? y > 8 : y > 28
-  if (y <= 32) {
-    hudHidden.value = false
-  } else if (y > lastScrollY + 4 && y > 72) {
-    hudHidden.value = true
-  } else if (y < lastScrollY - 4) {
-    hudHidden.value = false
-  }
-  lastScrollY = y
-  if (!supportsScrollTimeline) {
-    scrollProgress.value = maxScroll > 0 ? Math.min(1, y / maxScroll) : 0
-  }
+  if (scrollRaf) return
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0
+    const y = Math.max(0, window.scrollY)
+    isScrolled.value = isScrolled.value ? y > 8 : y > 28
+    const filterOpen = Boolean(document.getElementById('filter-popover')?.matches(':popover-open'))
+    if (y <= 32 || filterOpen) {
+      hudHidden.value = false
+    } else if (y > lastScrollY + 4 && y > 72) {
+      hudHidden.value = true
+    } else if (y < lastScrollY - 4) {
+      hudHidden.value = false
+    }
+    lastScrollY = y
+    if (!supportsScrollTimeline) {
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
+      scrollProgress.value = maxScroll > 0 ? Math.min(1, y / maxScroll) : 0
+    }
+  })
 }
 
 function skipToContent() {
@@ -196,6 +202,8 @@ onUnmounted(() => {
   media.removeEventListener('change', applyTheme)
   window.removeEventListener('scroll', handleScroll)
   window.removeEventListener('keydown', onGlobalKeydown)
+  cancelAnimationFrame(scrollRaf)
+  scrollRaf = 0
   resetBrandGesture()
   clearTimeout(brandClickTimer)
 })

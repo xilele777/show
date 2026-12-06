@@ -300,12 +300,17 @@
     color: var(--ink);
     box-shadow: var(--shadow-md);
     opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-    transition:
-      opacity 0.2s ease,
-      transform 0.24s var(--ease-out-expo),
-      display 0.2s allow-discrete,
-      overlay 0.2s allow-discrete;
+    transform-origin: top center;
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: 0.2s, 0.24s, 0.2s, 0.2s;
+    transition-timing-function: ease, var(--ease-out-expo), ease, ease;
+    transition-behavior: allow-discrete;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .select-control::picker(select) {
+      transform: translateY(-4px) scale(0.98);
+    }
   }
 
   .select-control:open::picker(select) {
@@ -316,7 +321,20 @@
   @starting-style {
     .select-control:open::picker(select) {
       opacity: 0;
-      transform: translateY(-4px) scale(0.98);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    @starting-style {
+      .select-control:open::picker(select) {
+        transform: translateY(-4px) scale(0.98);
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .select-control::picker(select) {
+      transition-duration: 0.12s;
     }
   }
 
