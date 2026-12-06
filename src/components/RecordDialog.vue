@@ -32,6 +32,7 @@ const copied = ref(false)
 const copyError = ref('')
 const swipeX = ref(0)
 const swiping = ref(false)
+const aspectMap = ref<Record<string, number>>({})
 
 const record = computed(() => visibleRecords.value.find((item) => item.id === route.query.record))
 const closingRecord = ref(record.value)
@@ -49,6 +50,11 @@ const nextRecord = computed(() =>
 )
 const missing = computed(() => Boolean(route.query.record && !record.value && archive.value))
 const activeImage = computed(() => activeRecord.value?.images[photo.value])
+const stageAspectRatio = computed(() => {
+  const ratio = activeImage.value ? aspectMap.value[activeImage.value] : undefined
+  if (!ratio || !Number.isFinite(ratio)) return 2 / 3
+  return Math.min(2.2, Math.max(0.42, ratio))
+})
 const photoTransition = computed(() => (photoDir.value > 0 ? 'photo-next' : 'photo-prev'))
 const recordTransition = computed(() => (recordDir.value > 0 ? 'detail-next' : 'detail-prev'))
 
@@ -90,10 +96,20 @@ function handleNativeClose() {
   clearRecordQuery()
 }
 
+function recordImageAspect(path: string, img: HTMLImageElement) {
+  if (!img.naturalWidth || !img.naturalHeight) return
+  aspectMap.value[path] = img.naturalWidth / img.naturalHeight
+}
+
 function preloadImages(paths: string[]) {
   for (const path of paths) {
+    if (aspectMap.value[path]) continue
     const img = new Image()
+    img.onload = () => recordImageAspect(path, img)
     img.src = imageUrl(path)
+    if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      recordImageAspect(path, img)
+    }
   }
 }
 
@@ -355,7 +371,7 @@ async function copyLink() {
       v-if="activeRecord"
       class="detail-shell"
       :class="{ 'detail-shell--single': !activeRecord.images.length }"
-      :style="categoryStyle(activeRecord.type)"
+      :style="{ ...categoryStyle(activeRecord.type), '--stage-ratio': String(stageAspectRatio) }"
     >
       <div v-if="activeImage" class="detail-ambient" aria-hidden="true">
         <Transition name="photo-bg">
@@ -398,6 +414,7 @@ async function copyLink() {
               :alt="`${activeRecord.title} · ${photo + 1}`"
               decoding="async"
               draggable="false"
+              @load="activeImage && recordImageAspect(activeImage, $event.target as HTMLImageElement)"
             />
           </Transition>
         </div>

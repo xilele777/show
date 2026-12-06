@@ -93,13 +93,21 @@ dialog[open]:where(:not([data-closing]))::backdrop {
 }
 
 .detail-shell {
+  --stage-height: min(88vh, 720px);
+  --stage-width: clamp(260px, calc(var(--stage-height) * var(--stage-ratio, 0.667)), 56%);
   position: relative;
   display: grid;
-  grid-template-columns: minmax(340px, 50%) minmax(0, 1fr);
+  grid-template-columns: var(--stage-width) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  height: min(88vh, 720px);
+  height: var(--stage-height);
   isolation: isolate;
   contain: layout style;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .detail-shell {
+    transition: grid-template-columns 0.32s var(--ease-out-expo);
+  }
 }
 
 .detail-shell--single {
@@ -187,8 +195,8 @@ dialog[open]:where(:not([data-closing]))::backdrop {
   z-index: 2;
   pointer-events: none;
   background:
-    linear-gradient(90deg, transparent 84%, color-mix(in srgb, var(--surface) 78%, transparent) 100%),
-    linear-gradient(180deg, rgb(9 9 11 / 0.14) 0%, transparent 18%, transparent 82%, rgb(9 9 11 / 0.36) 100%);
+    linear-gradient(90deg, transparent 92%, color-mix(in srgb, var(--surface) 45%, transparent) 100%),
+    linear-gradient(180deg, rgb(9 9 11 / 0.1) 0%, transparent 14%, transparent 86%, rgb(9 9 11 / 0.28) 100%);
 }
 
 .detail-stage-bg {
@@ -803,14 +811,18 @@ dialog[open]:where(:not([data-closing]))::backdrop {
     max-height: none;
   }
   .detail-stage {
-    height: min(54vh, 440px);
+    width: 100%;
+    height: auto;
+    aspect-ratio: var(--stage-ratio, 0.667);
+    max-height: min(74vh, 620px);
+    min-height: 220px;
   }
   .detail-stage::after {
     background: linear-gradient(
       180deg,
-      rgb(9 9 11 / 0.18) 0%,
-      transparent 18%,
-      transparent 86%,
+      rgb(9 9 11 / 0.14) 0%,
+      transparent 16%,
+      transparent 90%,
       var(--surface) 100%
     );
   }
