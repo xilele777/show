@@ -29,9 +29,11 @@ const stageEl = ref<HTMLElement>()
 const deckEl = ref<HTMLElement>()
 const railEl = ref<HTMLElement>()
 const activeIndex = ref(0)
+const initialHeroIndex = ref(0)
 const glowIndex = ref(0)
 const statusText = ref('')
 const isDragging = ref(false)
+const isAnimating = ref(false)
 const autoGlide = ref(true)
 
 const total = computed(() => props.records.length)
@@ -42,6 +44,7 @@ const glowRecord = computed(() => props.records[glowIndex.value] ?? activeRecord
 const cardEls: (HTMLElement | null)[] = []
 const thumbEls: (HTMLElement | null)[] = []
 const hoverLift: number[] = []
+const cardHidden: boolean[] = []
 
 const GLIDE_SPEED = 0.14
 const PANORAMA_RANGE = 4.6
@@ -65,7 +68,10 @@ let hoverIndex = -1
 let reduceMotion = false
 let pointerInside = false
 let focusInside = false
+let stageVisible = true
 let mounted = false
+let activeRect: DOMRect | null = null
+let activeRectIndex = -1
 
 let pointerId = -1
 let pointerActive = false
@@ -84,6 +90,7 @@ let thumbTimer: ReturnType<typeof setTimeout> | undefined
 let clickTimer: ReturnType<typeof setTimeout> | undefined
 let glideTimer: ReturnType<typeof setTimeout> | undefined
 let motionQuery: MediaQueryList | undefined
+let visibilityObserver: IntersectionObserver | undefined
 
 function setCardEl(el: unknown, index: number) {
   cardEls[index] = el instanceof HTMLElement ? el : null
@@ -93,6 +100,23 @@ function setThumbEl(el: unknown, index: number) {
   thumbEls[index] = el instanceof HTMLElement ? el : null
 }
 
+function imageFetchPriority(index: number): 'high' | 'low' | undefined {
+  if (index === initialHeroIndex.value) return 'high'
+  const dist = Math.abs(circularOffset(index, initialHeroIndex.value, total.value, canLoop.value))
+  if (dist > 2.6) return 'low'
+  return undefined
+}
+
+function imageLoadingMode(index: number): 'eager' | 'lazy' {
+  const dist = Math.abs(circularOffset(index, activeIndex.value, total.value, canLoop.value))
+  return dist > 2.8 ? 'lazy' : 'eager'
+}
+
+function invalidateActiveRect() {
+  activeRect = null
+  activeRectIndex = -1
+}
+
 function hasOpenDialog(): boolean {
   return typeof document !== 'undefined' && Boolean(document.querySelector('dialog[open]'))
 }
@@ -100,6 +124,7 @@ function hasOpenDialog(): boolean {
 function canAutoGlide(): boolean {
   return (
     mounted &&
+    stageVisible &&
     autoGlide.value &&
     !reduceMotion &&
     canLoop.value &&
@@ -202,6 +227,7 @@ function startIntro(from: number) {
 function measure() {
   const card = cardEls.find(Boolean)
   if (card?.offsetWidth) unit = clamp(card.offsetWidth * 0.8, 150, 275)
+  invalidateActiveRect()
 }
 
 function render() {
@@ -212,6 +238,17 @@ function render() {
     const el = cardEls[i]
     if (!el) continue
     const pose = cardPose(circularOffset(i, position, n, loop), unit, intro, PANORAMA_RANGE)
+    const hidden = pose.opacity < 0.01
+    if (hidden) {
+      if (!cardHidden[i]) {
+        el.style.opacity = '0'
+        el.style.visibility = 'hidden'
+        el.style.pointerEvents = 'none'
+        cardHidden[i] = true
+      }
+      continue
+    }
+    cardHidden[i] = false
     const lift = hoverLift[i] ?? 0
     const tx = i === active ? tiltX : 0
     const ty = i === active ? tiltY : 0
@@ -220,7 +257,7 @@ function render() {
       `rotateX(${tx.toFixed(2)}deg) rotateY(${(pose.rotateY + ty).toFixed(2)}deg) scale(${pose.scale.toFixed(4)})`
     el.style.opacity = pose.opacity.toFixed(3)
     el.style.zIndex = String(pose.zIndex)
-    el.style.visibility = pose.opacity < 0.01 ? 'hidden' : 'visible'
+    el.style.visibility = 'visible'
     el.style.pointerEvents = pose.visible ? 'auto' : 'none'
     el.style.setProperty('--shade', (pose.shade * (1 - lift * 0.65)).toFixed(3))
   }
@@ -261,6 +298,7 @@ function tick(now: number) {
         position = target
         velocity = 0
         motion = 'idle'
+        invalidateActiveRect()
       } else {
         busy = true
       }
@@ -271,7 +309,10 @@ function tick(now: number) {
     const t = clamp((now - introStart) / introDuration, 0, 1)
     intro = introFrom + (1 - introFrom) * easeOutExpo(t)
     if (t < 1) busy = true
-    else intro = 1
+    else {
+      intro = 1
+      invalidateActiveRect()
+    }
   }
 
   const k = reduceMotion ? 1 : 1 - Math.exp(-dt * 13)
@@ -295,6 +336,7 @@ function tick(now: number) {
     }
   }
 
+  if (isAnimating.value !== busy) isAnimating.value = busy
   render()
   frame = busy ? requestAnimationFrame(tick) : 0
 }
@@ -343,9 +385,12 @@ function trackHover(event: PointerEvent) {
   const index = card ? Number(card.dataset.index) : -1
   hoverIndex = index
   if (card && index === activeIndex.value && !reduceMotion) {
-    const rect = card.getBoundingClientRect()
-    const px = clamp((event.clientX - rect.left) / rect.width, 0, 1)
-    const py = clamp((event.clientY - rect.top) / rect.height, 0, 1)
+    if (!activeRect || activeRectIndex !== index) {
+      activeRect = card.getBoundingClientRect()
+      activeRectIndex = index
+    }
+    const px = clamp((event.clientX - activeRect.left) / Math.max(1, activeRect.width), 0, 1)
+    const py = clamp((event.clientY - activeRect.top) / Math.max(1, activeRect.height), 0, 1)
     tiltTargetX = (0.5 - py) * 7
     tiltTargetY = (px - 0.5) * 9
     card.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`)
@@ -441,8 +486,10 @@ function onStagePointerLeave(event: PointerEvent) {
   scheduleGlideResume(1600)
 }
 
-function onStageFocusIn() {
-  focusInside = true
+function onStageFocusIn(event: FocusEvent) {
+  const target = event.target as Element | null
+  focusInside = Boolean(target?.matches?.(':focus-visible'))
+  if (!focusInside) return
   clearTimeout(glideTimer)
   if (motion === 'glide') springTo(Math.round(position))
 }
@@ -604,10 +651,13 @@ watch(
     velocity = 0
     motion = 'idle'
     activeIndex.value = index
+    if (!oldList || !oldList.length) initialHeroIndex.value = index
     glowIndex.value = index
     hoverLift.length = 0
+    cardHidden.length = 0
     cardEls.length = list.length
     thumbEls.length = list.length
+    invalidateActiveRect()
     startIntro(oldList && oldList.length ? 0.55 : 0)
     if (mounted) {
       void nextTick(() => {
@@ -623,6 +673,7 @@ watch(
 )
 
 watch(activeIndex, (index) => {
+  invalidateActiveRect()
   clearTimeout(glowTimer)
   glowTimer = setTimeout(() => {
     glowIndex.value = index
@@ -653,6 +704,23 @@ onMounted(() => {
   window.addEventListener('keydown', onWindowKeydown)
   window.addEventListener('resize', onResize, { passive: true })
   document.addEventListener('visibilitychange', onVisibilityChange)
+  if ('IntersectionObserver' in window && stageEl.value) {
+    visibilityObserver = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0]
+        if (!entry) return
+        stageVisible = entry.isIntersecting
+        if (!stageVisible) {
+          clearTimeout(glideTimer)
+          if (motion === 'glide') springTo(Math.round(position))
+        } else {
+          scheduleGlideResume(1200)
+        }
+      },
+      { threshold: 0.05 }
+    )
+    visibilityObserver.observe(stageEl.value)
+  }
   measure()
   render()
   syncRail()
@@ -664,6 +732,8 @@ onUnmounted(() => {
   mounted = false
   cancelAnimationFrame(frame)
   frame = 0
+  visibilityObserver?.disconnect()
+  visibilityObserver = undefined
   stageEl.value?.removeEventListener('wheel', onWheel)
   window.removeEventListener('keydown', onWindowKeydown)
   window.removeEventListener('resize', onResize)
@@ -699,6 +769,7 @@ onUnmounted(() => {
           :key="glowRecord.id"
           :src="imageUrl(glowRecord.images[0])"
           alt=""
+          fetchpriority="low"
           decoding="async"
         />
       </Transition>
@@ -729,7 +800,7 @@ onUnmounted(() => {
     <div
       ref="deckEl"
       class="poster-deck"
-      :class="{ 'is-dragging': isDragging }"
+      :class="{ 'is-dragging': isDragging, 'is-animating': isAnimating }"
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
@@ -752,6 +823,10 @@ onUnmounted(() => {
           v-if="record.images[0]"
           :src="imageUrl(record.images[0])"
           :alt="record.title"
+          width="400"
+          height="600"
+          :fetchpriority="imageFetchPriority(index)"
+          :loading="imageLoadingMode(index)"
           decoding="async"
           draggable="false"
         />
