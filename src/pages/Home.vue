@@ -304,7 +304,7 @@ const timelineGroups = computed(() => {
 
     <!-- Timeline View -->
     <div v-else-if="records.length" class="timeline">
-      <section v-for="[yearKey, items] in timelineGroups" :key="yearKey" class="timeline-year">
+      <section v-for="([yearKey, items], groupIdx) in timelineGroups" :key="yearKey" class="timeline-year">
         <div class="timeline-year-label">
           <h3>{{ yearKey }}</h3>
           <span>{{ items.length }} 场</span>
@@ -312,7 +312,7 @@ const timelineGroups = computed(() => {
 
         <div class="timeline-list">
           <RouterLink
-            v-for="record in items"
+            v-for="(record, itemIdx) in items"
             :key="record.id"
             :to="{ path: '/', query: { ...route.query, record: record.id } }"
             class="timeline-record"
@@ -321,7 +321,15 @@ const timelineGroups = computed(() => {
           >
             <time :datetime="record.date">{{ record.date.slice(5).replace('-', '.') }}</time>
             <div class="timeline-thumb">
-              <img v-if="record.images[0]" :src="imageUrl(record.images[0])" alt="" loading="lazy" />
+              <img
+                v-if="record.images[0]"
+                :src="imageUrl(record.images[0])"
+                alt=""
+                width="66"
+                height="88"
+                :loading="groupIdx === 0 && itemIdx < 4 ? 'eager' : 'lazy'"
+                decoding="async"
+              />
               <div v-else class="no-photo"><span>LIVE</span></div>
             </div>
             <div class="timeline-info">
