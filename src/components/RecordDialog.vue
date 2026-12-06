@@ -32,7 +32,6 @@ const copied = ref(false)
 const copyError = ref('')
 const swipeX = ref(0)
 const swiping = ref(false)
-const wideMap = ref<Record<string, boolean>>({})
 
 const record = computed(() => visibleRecords.value.find((item) => item.id === route.query.record))
 const closingRecord = ref(record.value)
@@ -50,7 +49,6 @@ const nextRecord = computed(() =>
 )
 const missing = computed(() => Boolean(route.query.record && !record.value && archive.value))
 const activeImage = computed(() => activeRecord.value?.images[photo.value])
-const isWidePhoto = computed(() => (activeImage.value ? Boolean(wideMap.value[activeImage.value]) : false))
 const photoTransition = computed(() => (photoDir.value > 0 ? 'photo-next' : 'photo-prev'))
 const recordTransition = computed(() => (recordDir.value > 0 ? 'detail-next' : 'detail-prev'))
 
@@ -71,6 +69,7 @@ let pendingPhoto: 'first' | 'last' = 'first'
 let wheelAccum = 0
 let wheelLock = 0
 let wheelReset: ReturnType<typeof setTimeout> | undefined
+let swipeRaf = 0
 const swipe = { id: -1, x: 0, y: 0, t: 0, active: false, captured: false }
 
 function clearRecordQuery() {
@@ -91,15 +90,9 @@ function handleNativeClose() {
   clearRecordQuery()
 }
 
-function recordImageAspect(path: string, img: HTMLImageElement) {
-  if (!img.naturalHeight) return
-  wideMap.value[path] = img.naturalWidth / img.naturalHeight > 1.28
-}
-
 function preloadImages(paths: string[]) {
   for (const path of paths) {
     const img = new Image()
-    img.onload = () => recordImageAspect(path, img)
     img.src = imageUrl(path)
   }
 }
@@ -169,6 +162,7 @@ onUnmounted(() => {
   clearTimeout(copyTimer)
   clearTimeout(clearClosingTimer)
   clearTimeout(wheelReset)
+  cancelAnimationFrame(swipeRaf)
 })
 
 function changePhoto(amount: 1 | -1) {
@@ -223,6 +217,8 @@ function onDialogKeydown(event: KeyboardEvent) {
 
 function onStageDown(event: PointerEvent) {
   if (event.button !== 0 || (event.target as Element | null)?.closest('button')) return
+  cancelAnimationFrame(swipeRaf)
+  swipeRaf = 0
   Object.assign(swipe, {
     id: event.pointerId,
     x: event.clientX,
@@ -255,16 +251,29 @@ function onStageUp(event: PointerEvent) {
   swipe.active = false
   if (!swipe.captured) return
   swipe.captured = false
-  swiping.value = false
   try {
     stageEl.value?.releasePointerCapture?.(event.pointerId)
   } catch {}
   const dx = event.clientX - swipe.x
   const elapsed = Math.max(1, event.timeStamp - swipe.t)
   const speed = (dx / elapsed) * 1000
-  swipeX.value = 0
-  if (event.type === 'pointercancel') return
-  if (Math.abs(dx) > 64 || (Math.abs(dx) > 18 && Math.abs(speed) > 480)) browse(dx < 0 ? 1 : -1)
+  const shouldBrowse =
+    event.type !== 'pointercancel' &&
+    (Math.abs(dx) > 64 || (Math.abs(dx) > 18 && Math.abs(speed) > 480))
+  const browseDir: 1 | -1 = dx < 0 ? 1 : -1
+
+  if (shouldBrowse && canBrowse(browseDir)) {
+    swipeX.value = 0
+    browse(browseDir)
+    cancelAnimationFrame(swipeRaf)
+    swipeRaf = requestAnimationFrame(() => {
+      swipeRaf = 0
+      if (!swipe.captured) swiping.value = false
+    })
+  } else {
+    swiping.value = false
+    swipeX.value = 0
+  }
 }
 
 function onStageWheel(event: WheelEvent) {
@@ -350,7 +359,7 @@ async function copyLink() {
     >
       <div v-if="activeImage" class="detail-ambient" aria-hidden="true">
         <Transition name="photo-bg">
-          <img :key="activeImage" :src="imageUrl(activeImage)" alt="" decoding="async" />
+          <img :key="activeImage" :src="imageUrl(activeImage)" alt="" fetchpriority="low" decoding="async" />
         </Transition>
       </div>
 
@@ -358,7 +367,7 @@ async function copyLink() {
         v-if="activeRecord.images.length"
         ref="stageEl"
         class="detail-stage"
-        :class="{ 'is-swiping': swiping, 'is-wide': isWidePhoto }"
+        :class="{ 'is-swiping': swiping }"
         :style="{ '--swipe-x': `${swipeX}px` }"
         tabindex="0"
         aria-label="现场海报与照片浏览"
@@ -370,9 +379,10 @@ async function copyLink() {
       >
         <Transition name="photo-bg">
           <img
+            v-if="activeImage"
             :key="activeImage"
             class="detail-stage-bg"
-            :src="imageUrl(activeImage!)"
+            :src="imageUrl(activeImage)"
             alt=""
             aria-hidden="true"
             decoding="async"
@@ -386,9 +396,8 @@ async function copyLink() {
               class="detail-stage-img"
               :src="imageUrl(activeImage!)"
               :alt="`${activeRecord.title} · ${photo + 1}`"
-              decoding="sync"
+              decoding="async"
               draggable="false"
-              @load="activeImage && recordImageAspect(activeImage, $event.target as HTMLImageElement)"
             />
           </Transition>
         </div>
